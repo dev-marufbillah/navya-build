@@ -32,7 +32,7 @@ jobs:
     steps:
       - name: Guard - only the NAVYA repository may publish
         run: |
-          test "${{ github.repository }}" = "dev-marufbillah/chromium" \
+          test "${{ github.repository }}" = "dev-marufbillah/navya-build" || test "${{ github.repository }}" = "dev-marufbillah/chromium" \
             || { echo "refusing to publish for ${{ github.repository }}"; exit 1; }
 
       - name: Find the installer artifact
