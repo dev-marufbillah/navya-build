@@ -351,7 +351,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
+          # Artifact names are unique per workflow run, not per job: five stages
+          # all uploading "build-log" made stage 2-5 fail with a 409 conflict and
+          # left the chain with no logs at all.
+          name: build-log-${{ inputs.stage }}
           path: D:\c\build.log
           if-no-files-found: ignore
           retention-days: 7
