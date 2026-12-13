@@ -289,7 +289,6 @@ jobs:
           $deadline = (Get-Date).ToUniversalTime().AddMinutes($budget)
           $log = "$env:ROOT\build.log"
           Write-Host "compiling until $($deadline.ToString('HH:mm:ss'))Z ($budget minute budget, stage ${{ inputs.stage }})"
-          Write-Host "also stopping early at "
 
           # Default parallelism: measured faster than -j 8 on 4 vCPU.
           $p = Start-Process -FilePath cmd `
@@ -430,14 +429,30 @@ jobs:
             Write-Host "::error::nothing was compiled - out\Release\obj does not exist"
             exit 1
           }
-          # Without the ninja state there is no resume point: the next stage would
-          # silently start over. Treat that as a hard error instead of shipping an
-          # archive that cannot be continued from.
-          foreach ($f in @(".ninja_log", ".ninja_deps", "build.ninja", "args.gn")) {
+          # A real compile leaves a large object tree. This is what separates a
+          # genuine time-budget hand-off from a stage that silently did no work.
+          $objCount = (Get-ChildItem $obj -Recurse -File -ErrorAction SilentlyContinue).Count
+          if ($objCount -lt 1000) {
+            Write-Host "::error::only $objCount object files were produced - this stage did not really compile"
+            exit 1
+          }
+          # The whole configured out\Release tree (minus obj and the GPU caches) is
+          # archived, so whatever build-graph and dependency state this toolchain
+          # used is carried automatically - ninja writes .ninja_log/.ninja_deps and
+          # siso keeps its own state files. build.ninja and args.gn must exist or
+          # there is no build graph to resume into.
+          foreach ($f in @("build.ninja", "args.gn")) {
             if (-not (Test-Path (Join-Path $out $f))) {
-              Write-Host "::error::ninja state file $f was not produced - the build cannot resume"
+              Write-Host "::error::build configuration $f is missing - the build cannot resume"
               exit 1
             }
+          }
+          $stated = @(".ninja_log", ".ninja_deps", ".siso_deps", ".siso_fs_state") |
+            Where-Object { Test-Path (Join-Path $out $_) }
+          if (-not $stated) {
+            Write-Host "::warning::no dependency-state file was found - the next stage may recompile more than expected"
+          } else {
+            Write-Host ("  dependency state: " + ($stated -join ", "))
           }
 
           $n = (Get-ChildItem $obj -Recurse -File -ErrorAction SilentlyContinue).Count
@@ -461,9 +476,6 @@ jobs:
           Pop-Location
           if ($rcB -gt 1) { Write-Host "7z (state) returned $rcB" }
 
-          foreach ($f in @(".ninja_log", ".ninja_deps", "build.ninja", "args.gn")) {
-            Write-Host "  captured: $f"
-          }
 
           foreach ($a in @("D:\obj.7z", "D:\state.7z")) {
             if (Test-Path $a) {
