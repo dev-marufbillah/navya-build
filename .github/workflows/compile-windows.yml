@@ -428,6 +428,13 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $out = "$env:ROOT\src\out\Release"
           $obj = "$out\obj"
+          # actions/upload-artifact refuses anything outside the checkout: it
+          # resolved D:\ as "the least common ancestor" and then rejected the
+          # files outright ("is not a parent directory of the file: D:\obj.7z"),
+          # so a finished 41k-object stage was reported as a failure and nothing
+          # was carried forward. The archives live inside the workspace now.
+          $STATE = Join-Path $env:GITHUB_WORKSPACE 'state'
+          New-Item -ItemType Directory -Force $STATE | Out-Null
           if (-not (Test-Path $obj)) {
             Write-Host "::error::nothing was compiled - out\Release\obj does not exist"
             exit 1
@@ -464,7 +471,7 @@ jobs:
           # A) object files only, stored relative to out\Release so they land
           #    back in exactly the same place.
           Push-Location $out
-          cmd /c "7z a -t7z -mx=1 -mmt=on D:\obj.7z obj -bso0 -bsp0"
+          cmd /c "7z a -t7z -mx=1 -mmt=on $env:STATE\obj.7z obj -bso0 -bsp0"
           $rcA = $LASTEXITCODE
           Pop-Location
           if ($rcA -gt 1) { Write-Host "7z (obj) returned $rcA" }
@@ -474,13 +481,13 @@ jobs:
           # it gn gen has to regenerate it (and ninja recompiles against it) at the
           # start of every stage. The caches are the big, worthless parts and stay out.
           Push-Location $out
-          cmd /c "7z a -t7z -mx=1 -mmt=on D:\state.7z . -xr!obj -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
+          cmd /c "7z a -t7z -mx=1 -mmt=on $env:STATE\state.7z . -xr!obj -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
           $rcB = $LASTEXITCODE
           Pop-Location
           if ($rcB -gt 1) { Write-Host "7z (state) returned $rcB" }
 
 
-          foreach ($a in @("D:\obj.7z", "D:\state.7z")) {
+          foreach ($a in @("$env:STATE\obj.7z", "$env:STATE\state.7z")) {
             if (Test-Path $a) {
               $gb = (Get-Item $a).Length/1GB
               Write-Host ("{0} is {1:N2} GB" -f (Split-Path $a -Leaf), $gb)
@@ -494,10 +501,17 @@ jobs:
         with:
           name: obj-state-${{ inputs.stage }}
           path: |
-            D:\obj.7z
-            D:\state.7z
-          if-no-files-found: ignore
+            ${{ github.workspace }}\state\obj.7z
+            ${{ github.workspace }}\state\state.7z
+          # "ignore" is how a finished stage silently handed off nothing before.
+          if-no-files-found: error
           retention-days: 3
+
+      - name: Clear the saved archives
+        if: always() && steps.build.outputs.finished != 'true' && steps.build.outputs.status != 'failed'
+        shell: powershell
+        run: |
+          Remove-Item -Recurse -Force (Join-Path $env:GITHUB_WORKSPACE 'state') -ErrorAction SilentlyContinue
 
       # An incomplete stage is NOT a success, but it is not an error either: it is
       # the designed hand-off point. It reports finished=false so the chain runs
