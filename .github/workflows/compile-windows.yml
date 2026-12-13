@@ -42,6 +42,9 @@ on:
       finished:
         description: "'true' when mini_installer was produced and verified"
         value: ${{ jobs.compile.outputs.finished }}
+      build_status:
+        description: "complete | incomplete (time budget) | failed (real build error)"
+        value: ${{ jobs.compile.outputs.build_status }}
   workflow_dispatch:
     inputs:
       chromium_revision:
@@ -68,6 +71,7 @@ jobs:
     timeout-minutes: 355
     outputs:
       finished: ${{ steps.build.outputs.finished }}
+      build_status: ${{ steps.build.outputs.status }}
 
     steps:
       - name: Report runner
@@ -128,7 +132,17 @@ jobs:
       - name: Fetch Chromium at the pinned revision
         shell: powershell
         run: |
-          $pin = Get-Content "$env:GITHUB_WORKSPACE\repo\navya-branding-kit\CHROMIUM-PIN.json" -Raw | ConvertFrom-Json
+          $ErrorActionPreference = 'Stop'
+          # The kit is at the repo root in navya-build and under navya-branding-kit/
+          # in the original repo. Find it instead of assuming one layout.
+          $kit = @(
+            (Join-Path $env:GITHUB_WORKSPACE 'repo')
+            (Join-Path $env:GITHUB_WORKSPACE 'repo\navya-branding-kit')
+          ) | Where-Object { Test-Path (Join-Path $_ 'CHROMIUM-PIN.json') } | Select-Object -First 1
+          if (-not $kit) { throw "branding kit not found (no CHROMIUM-PIN.json in the checkout)" }
+          "KIT_ROOT=$kit" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          Write-Host "branding kit: $kit"
+          $pin = Get-Content (Join-Path $kit 'CHROMIUM-PIN.json') -Raw | ConvertFrom-Json
           $commit = if ("${{ inputs.chromium_revision }}" -ne "") { "${{ inputs.chromium_revision }}" } else { $pin.chromiumCommit }
           Write-Host "Chromium commit: $commit"
           New-Item -ItemType Directory -Force $env:ROOT | Out-Null
@@ -153,13 +167,26 @@ jobs:
           Set-Content -Encoding ascii "$env:ROOT\.gclient" $gclient
           cmd /c "cd /d $env:ROOT && gclient sync --no-history -D"
           if ($LASTEXITCODE -ne 0) { throw "gclient sync failed" }
+          # gclient sync can report success on an empty tree, so prove the source
+          # tree really landed. Without this check a failed fetch used to slide
+          # through the whole stage and end up reported as a healthy hand-off.
+          foreach ($required in @("chrome\VERSION", "build\config\BUILDCONFIG.gn", "DEPS")) {
+            if (-not (Test-Path (Join-Path "$env:ROOT\src" $required))) {
+              throw "source tree is incomplete ($required missing) - refusing to continue"
+            }
+          }
+          $v = ((Get-Content "$env:ROOT\src\chrome\VERSION") |
+            Where-Object { $_ -match '^(MAJOR|MINOR|BUILD|PATCH)=' }) -join ' '
+          Write-Host "source version: $v"
           Set-Content -Encoding ascii "$env:ROOT\cache_commit.txt" $commit
           Write-Host "source ready"
 
       - name: Apply NAVYA branding
         shell: powershell
         run: |
-          & python "$env:GITHUB_WORKSPACE\repo\navya-branding-kit\apply-branding.py" --chromium-root "$env:ROOT\src"
+          $kit = $env:KIT_ROOT
+          if (-not $kit) { throw "KIT_ROOT is not set - the kit was not located" }
+          & python (Join-Path $kit 'apply-branding.py') --chromium-root "$env:ROOT\src"
           if ($LASTEXITCODE -ne 0) { throw "branding failed - refusing to build an unbranded browser" }
           $b = Get-Content "$env:ROOT\src\chrome\app\theme\chromium\BRANDING" -Raw
           if ($b -notmatch 'PRODUCT_FULLNAME=NAVYA Browser') { throw "BRANDING not applied" }
@@ -278,6 +305,7 @@ jobs:
           }
 
           $finished = $false
+          $status = 'incomplete'
           if (-not $p.HasExited) {
             Write-Host "deadline reached - stopping so obj/ can be saved for the next stage"
             # No external process: taskkill writes to stderr and GitHub's wrapper
@@ -293,7 +321,10 @@ jobs:
             $p.WaitForExit()
             if ($p.ExitCode -eq 0) { $finished = $true }
             else {
-              Write-Host "build failed with exit code $($p.ExitCode)"
+              # ninja stopped on purpose. That is only a real failure if nothing
+              # could have produced the target; if the target exists it finished.
+              $status = 'failed'
+              Write-Host "build stopped with exit code $($p.ExitCode)"
               Select-String -Path $log -Pattern 'error:|FAILED:' -Context 0,8 |
                 Select-Object -First 30 | ForEach-Object { Write-Host $_.ToString() }
             }
@@ -301,10 +332,20 @@ jobs:
 
           $last = (Get-Content $log -Tail 1 -ErrorAction SilentlyContinue)
           Write-Host "last ninja line: $last"
-          if (Test-Path "$env:ROOT\src\out\Release\mini_installer.exe") { $finished = $true }
-          Write-Host "finished=$finished"
+          if (Test-Path "$env:ROOT\src\out\Release\mini_installer.exe") {
+            $finished = $true
+            $status = 'complete'
+          }
+          Write-Host "finished=$finished status=$status"
           "finished=$($finished.ToString().ToLower())" | Out-File -Append $env:GITHUB_OUTPUT -Encoding ascii
+          "status=$status" | Out-File -Append $env:GITHUB_OUTPUT -Encoding ascii
           Pop-Location
+          # A genuine compile error must fail the job. Only the time-budget stop
+          # is a legitimate hand-off; a broken build that exits 0 here is what
+          # made the earlier chain look healthy while producing nothing.
+          if ($status -eq 'failed') {
+            throw "compile failed - see the errors above and the build-log artifact"
+          }
           exit 0
 
       - name: Upload the build log
@@ -352,7 +393,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Continue'
           & powershell -NoProfile -ExecutionPolicy Bypass `
-            -File "$env:GITHUB_WORKSPACE\repo\navya-branding-kit\build\verify-install.ps1" `
+            -File (Join-Path $env:KIT_ROOT 'build\verify-install.ps1') `
             -Installer "D:\pkg\NAVYA-Browser-Setup-x64.exe"
           if ($LASTEXITCODE -ne 0) { throw "install verification FAILED - this installer must not be published" }
 
@@ -379,13 +420,25 @@ jobs:
       # object files AND the ninja dependency state, twice: once by relative
       # path (robust) and once as the whole configured out\Release tree.
       - name: Archive the build state
-        if: always() && steps.build.outputs.finished != 'true'
+        if: always() && steps.build.outputs.finished != 'true' && steps.build.outputs.status != 'failed'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
           $out = "$env:ROOT\src\out\Release"
           $obj = "$out\obj"
-          if (-not (Test-Path $obj)) { Write-Host "no obj directory to save"; exit 0 }
+          if (-not (Test-Path $obj)) {
+            Write-Host "::error::nothing was compiled - out\Release\obj does not exist"
+            exit 1
+          }
+          # Without the ninja state there is no resume point: the next stage would
+          # silently start over. Treat that as a hard error instead of shipping an
+          # archive that cannot be continued from.
+          foreach ($f in @(".ninja_log", ".ninja_deps", "build.ninja", "args.gn")) {
+            if (-not (Test-Path (Join-Path $out $f))) {
+              Write-Host "::error::ninja state file $f was not produced - the build cannot resume"
+              exit 1
+            }
+          }
 
           $n = (Get-ChildItem $obj -Recurse -File -ErrorAction SilentlyContinue).Count
           Write-Host "archiving $n object files"
@@ -398,15 +451,18 @@ jobs:
           Pop-Location
           if ($rcA -gt 1) { Write-Host "7z (obj) returned $rcA" }
 
+          # gen\ holds the generated mojom/IDL headers every compile unit includes.
+          # For this non-ASCII, non-Widevine build it is only a few MB, and without
+          # it gn gen has to regenerate it (and ninja recompiles against it) at the
+          # start of every stage. The caches are the big, worthless parts and stay out.
           Push-Location $out
-          cmd /c "7z a -t7z -mx=1 -mmt=on D:\state.7z . -xr!obj -xr!gen -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
+          cmd /c "7z a -t7z -mx=1 -mmt=on D:\state.7z . -xr!obj -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
           $rcB = $LASTEXITCODE
           Pop-Location
           if ($rcB -gt 1) { Write-Host "7z (state) returned $rcB" }
 
           foreach ($f in @(".ninja_log", ".ninja_deps", "build.ninja", "args.gn")) {
-            if (Test-Path (Join-Path $out $f)) { Write-Host "  captured: $f" }
-            else { Write-Host "::warning::not captured: $f" }
+            Write-Host "  captured: $f"
           }
 
           foreach ($a in @("D:\obj.7z", "D:\state.7z")) {
@@ -418,7 +474,7 @@ jobs:
           }
 
       - name: Upload the object files
-        if: always() && steps.build.outputs.finished != 'true'
+        if: always() && steps.build.outputs.finished != 'true' && steps.build.outputs.status != 'failed'
         uses: actions/upload-artifact@v4
         with:
           name: obj-state-${{ inputs.stage }}
@@ -435,8 +491,12 @@ jobs:
       # broken. The release job still refuses to publish without a real
       # mini_installer.exe, so nothing can slip out unverified.
       - name: Report the hand-off (build incomplete)
-        if: always() && steps.build.outputs.finished != 'true'
+        if: always() && steps.build.outputs.finished != 'true' && steps.build.outputs.status != 'failed'
         shell: powershell
         run: |
+          if ("${{ steps.build.outputs.status }}" -ne 'incomplete') {
+            Write-Host "::error::stage ${{ inputs.stage }} stopped without a compile result - refusing to hand off"
+            exit 1
+          }
           Write-Host "::notice::stage ${{ inputs.stage }} reached its time budget - object tree saved as obj-state-${{ inputs.stage }}"
           Write-Host "The next stage resumes from this object tree; the build is not complete yet."

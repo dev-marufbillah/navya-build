@@ -47,7 +47,8 @@ jobs:
 
   stage-2:
     needs: stage-1
-    if: always() && !cancelled() && needs.stage-1.outputs.finished != 'true'
+    # A real compile error stops the chain; only a time-budget hand-off continues.
+    if: always() && !cancelled() && needs.stage-1.outputs.finished != 'true' && needs.stage-1.outputs.build_status == 'incomplete'
     uses: ./.github/workflows/compile-windows.yml
     with:
       stage: 2
@@ -59,7 +60,8 @@ jobs:
     needs: [stage-1, stage-2]
     if: |
       always() && !cancelled() &&
-      needs.stage-1.outputs.finished != 'true' && needs.stage-2.outputs.finished != 'true'
+      needs.stage-1.outputs.finished != 'true' && needs.stage-2.outputs.finished != 'true' &&
+      needs.stage-2.outputs.build_status == 'incomplete'
     uses: ./.github/workflows/compile-windows.yml
     with:
       stage: 3
@@ -72,7 +74,8 @@ jobs:
     if: |
       always() && !cancelled() &&
       needs.stage-1.outputs.finished != 'true' && needs.stage-2.outputs.finished != 'true' &&
-      needs.stage-3.outputs.finished != 'true'
+      needs.stage-3.outputs.finished != 'true' &&
+      needs.stage-3.outputs.build_status == 'incomplete'
     uses: ./.github/workflows/compile-windows.yml
     with:
       stage: 4
@@ -85,7 +88,8 @@ jobs:
     if: |
       always() && !cancelled() &&
       needs.stage-1.outputs.finished != 'true' && needs.stage-2.outputs.finished != 'true' &&
-      needs.stage-3.outputs.finished != 'true' && needs.stage-4.outputs.finished != 'true'
+      needs.stage-3.outputs.finished != 'true' && needs.stage-4.outputs.finished != 'true' &&
+      needs.stage-4.outputs.build_status == 'incomplete'
     uses: ./.github/workflows/compile-windows.yml
     with:
       stage: 5
