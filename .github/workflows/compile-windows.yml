@@ -433,8 +433,14 @@ jobs:
           # files outright ("is not a parent directory of the file: D:\obj.7z"),
           # so a finished 41k-object stage was reported as a failure and nothing
           # was carried forward. The archives live inside the workspace now.
+          # NOTE: $STATE is a PowerShell variable, so it must be referenced as
+          # $STATE - not $env:STATE, which is empty and silently turned the
+          # archive path into \obj.7z on the root of D: (outside the checkout)
+          # for two runs straight. Verified below before anything is archived.
           $STATE = Join-Path $env:GITHUB_WORKSPACE 'state'
           New-Item -ItemType Directory -Force $STATE | Out-Null
+          if (-not (Test-Path $STATE)) { Write-Host "::error::could not create $STATE"; exit 1 }
+          Write-Host "archive directory: $STATE"
           if (-not (Test-Path $obj)) {
             Write-Host "::error::nothing was compiled - out\Release\obj does not exist"
             exit 1
@@ -471,7 +477,7 @@ jobs:
           # A) object files only, stored relative to out\Release so they land
           #    back in exactly the same place.
           Push-Location $out
-          cmd /c "7z a -t7z -mx=1 -mmt=on $env:STATE\obj.7z obj -bso0 -bsp0"
+          cmd /c "7z a -t7z -mx=1 -mmt=on $STATE\obj.7z obj -bso0 -bsp0"
           $rcA = $LASTEXITCODE
           Pop-Location
           if ($rcA -gt 1) { Write-Host "7z (obj) returned $rcA" }
@@ -481,13 +487,13 @@ jobs:
           # it gn gen has to regenerate it (and ninja recompiles against it) at the
           # start of every stage. The caches are the big, worthless parts and stay out.
           Push-Location $out
-          cmd /c "7z a -t7z -mx=1 -mmt=on $env:STATE\state.7z . -xr!obj -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
+          cmd /c "7z a -t7z -mx=1 -mmt=on $STATE\state.7z . -xr!obj -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
           $rcB = $LASTEXITCODE
           Pop-Location
           if ($rcB -gt 1) { Write-Host "7z (state) returned $rcB" }
 
 
-          foreach ($a in @("$env:STATE\obj.7z", "$env:STATE\state.7z")) {
+          foreach ($a in @("$STATE\obj.7z", "$STATE\state.7z")) {
             if (Test-Path $a) {
               $gb = (Get-Item $a).Length/1GB
               Write-Host ("{0} is {1:N2} GB" -f (Split-Path $a -Leaf), $gb)
