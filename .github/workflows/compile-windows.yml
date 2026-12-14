@@ -38,6 +38,14 @@ on:
         required: false
         type: string
         default: "280"
+      seed_run_id:
+        required: false
+        type: string
+        default: ""
+      seed_stage:
+        required: false
+        type: string
+        default: "5"
     outputs:
       finished:
         description: "'true' when mini_installer was produced and verified"
@@ -55,9 +63,18 @@ on:
         description: "Compile for at most this many minutes per stage"
         required: false
         default: "280"
+      seed_run_id:
+        description: "Optional: run id whose obj-state artifact seeds stage 1"
+        required: false
+        default: ""
+      seed_stage:
+        description: "Optional: stage number of the seed artifact"
+        required: false
+        default: "5"
 
 permissions:
   contents: read
+  actions: read
 
 env:
   DEPOT_TOOLS_WIN_TOOLCHAIN: 0
@@ -230,42 +247,92 @@ jobs:
           name: obj-state-${{ inputs.previous }}
           path: D:\state
 
+      # Optional head start: download an obj-state artifact left by an earlier
+      # run of this workflow (download-artifact is run-scoped, so stage 1 of a
+      # new run cannot see the previous run's artifact without this).
+      - name: Restore the seed build state
+        if: inputs.stage == '1' && inputs.seed_run_id != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: obj-state-${{ inputs.seed_stage }}
+          run-id: ${{ inputs.seed_run_id }}
+          github-token: ${{ github.token }}
+          path: D:\state
+
       - name: Unpack the object files
-        if: inputs.stage > 1
+        if: inputs.stage > 1 || inputs.seed_run_id != ''
         shell: powershell
         run: |
           $out = "$env:ROOT\src\out\Release"
           New-Item -ItemType Directory -Force $out | Out-Null
 
           # The object files are stored relative to out\Release, so extracting
-          # into it puts every one back where ninja expects it.
+          # into it puts every one back where ninja expects it. 7-Zip restores
+          # each file's exact FILETIME (100 ns), so the restored outputs keep
+          # the mtime recorded in .siso_deps / .siso_fs_state to the tick.
+          # DO NOT "touch" them: siso's deps log validity rule is
+          #   fi.ModTime().Equal(key.Mtime)  -> valid
+          # anything else is DepsLogStale and the step is re-run. Re-stamping
+          # the outputs to "now" (the previous design) is what made every
+          # resumed stage start from step 0 and recompile the whole tree.
           if (Test-Path D:\state\obj.7z) {
             cmd /c "7z x D:\state\obj.7z `"-o$out`" -y -bso0 -bsp0"
             if ($LASTEXITCODE -gt 1) { throw "extracting obj.7z failed" }
           } else { Write-Host "::warning::obj.7z missing from the artifact - this stage starts from scratch" }
 
-          # The ninja dependency state must be restored LAST and overwrite the
-          # freshly generated one, otherwise ninja rebuilds everything it
-          # already did in the previous stage.
+          # The dependency state must be restored LAST so it overwrites the
+          # freshly generated build graph (gn gen ran a moment ago) and keeps
+          # the .ninja_log entries that map outputs to their build times.
           if (Test-Path D:\state\state.7z) {
             cmd /c "7z x D:\state\state.7z `"-o$out`" -y -bso0 -bsp0"
             if ($LASTEXITCODE -gt 1) { throw "extracting state.7z failed" }
-            Write-Host "restored the ninja dependency state"
+            Write-Host "restored the siso/ninja dependency state"
           } else { Write-Host "::warning::state.7z missing - the build cannot resume incrementally" }
 
-          # 7z restores the OLD modification times, but the source tree was just
-          # re-synced so every source file is newer than the objects. ninja's
-          # dirty check is mtime based, so without this it rebuilds everything
-          # that was already done. Mark the restored outputs as fresh instead.
-          $touched = 0
-          Get-ChildItem $out -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
-            try { $_.LastWriteTimeUtc = [datetime]::UtcNow; $touched++ } catch { }
-          }
-          Write-Host "refreshed $touched restored output timestamps"
+          # The source tree was re-checked-out minutes ago, so every source file
+          # is newer than every restored object; siso's mtime check would treat
+          # all of them as changed inputs (in > out) and rebuild the tree. The
+          # fix is to make source files OLD instead of making outputs new:
+          # nothing in the source tree legitimately has a timestamp after
+          # 2000-01-01, and an input older than an output never dirties it.
+          # Done with a small C# walker: a PowerShell pipeline over ~400k
+          # files takes tens of minutes; this takes about a minute.
+          $cs = @(
+            'using System;'
+            'using System.IO;'
+            'using System.Collections.Generic;'
+            'public static class Backdate {'
+            '  public static long Run(string root, string skipDir, DateTime t) {'
+            '    long n = 0;'
+            '    var stack = new Stack<string>();'
+            '    stack.Push(root);'
+            '    while (stack.Count > 0) {'
+            '      string dir = stack.Pop();'
+            '      if (string.Equals(dir, skipDir, StringComparison.OrdinalIgnoreCase)) continue;'
+            '      string[] files = null;'
+            '      try { files = Directory.GetFiles(dir); } catch { }'
+            '      if (files != null) {'
+            '        foreach (string f in files) {'
+            '          try { File.SetLastWriteTimeUtc(f, t); n++; } catch { }'
+            '        }'
+            '      }'
+            '      string[] dirs = null;'
+            '      try { dirs = Directory.GetDirectories(dir); } catch { }'
+            '      if (dirs != null) { foreach (string d in dirs) stack.Push(d); }'
+            '      try { Directory.SetLastWriteTimeUtc(dir, t); } catch { }'
+            '    }'
+            '    return n;'
+            '  }'
+            '}'
+          ) -join "`n"
+          Add-Type -TypeDefinition $cs
+          $old = [datetime]::ParseExact('2000-01-01', 'yyyy-MM-dd', $null).ToUniversalTime()
+          $n = [Backdate]::Run("$env:ROOT\src", "$env:ROOT\src\out", $old)
+          Write-Host "predated $n source files to $($old.ToString('yyyy-MM-dd'))"
 
-          $n = (Get-ChildItem "$out\obj" -Recurse -File -ErrorAction SilentlyContinue).Count
-          Write-Host "restored $n object files"
-          foreach ($f in @(".ninja_log", ".ninja_deps", "build.ninja", "args.gn")) {
+          $objs = (Get-ChildItem "$out\obj" -Recurse -File -ErrorAction SilentlyContinue).Count
+          Write-Host "restored $objs object files"
+          foreach ($f in @(".ninja_log", ".siso_deps", ".siso_fs_state", "build.ninja", "args.gn")) {
             if (Test-Path (Join-Path $out $f)) { Write-Host "  present: $f" } else { Write-Host "  MISSING: $f" }
           }
           Remove-Item -Recurse -Force D:\state -ErrorAction SilentlyContinue
@@ -331,6 +398,13 @@ jobs:
 
           $last = (Get-Content $log -Tail 1 -ErrorAction SilentlyContinue)
           Write-Host "last ninja line: $last"
+          # Evidence that the resume worked: the first progress line shows how
+          # many of the ~87k edges were already satisfied when this stage began.
+          # A resumed stage should start well past [0/...]; if it starts at
+          # [0/9xxxx] again, the restored state was not recognised as current.
+          $firstStep = (Select-String -Path $log -Pattern '^\[\d+/\d{4,}\]' -ErrorAction SilentlyContinue |
+            Select-Object -First 1).Line
+          Write-Host "first ninja line: $firstStep"
           if (Test-Path "$env:ROOT\src\out\Release\mini_installer.exe") {
             $finished = $true
             $status = 'complete'
@@ -486,8 +560,13 @@ jobs:
           # For this non-ASCII, non-Widevine build it is only a few MB, and without
           # it gn gen has to regenerate it (and ninja recompiles against it) at the
           # start of every stage. The caches are the big, worthless parts and stay out.
+          #
+          # NOTE the exclusion is -x!obj (top level only), not -xr!obj: -xr also
+          # dropped the nested obj/ directories of the per-toolchain trees
+          # (win_clang_x64_*/obj/*.rlib), and siso then reported 29 "stale deps:
+          # not found deps output .../win_clang_x64_.../obj/...rlib" and redid them.
           Push-Location $out
-          cmd /c "7z a -t7z -mx=1 -mmt=on $STATE\state.7z . -xr!obj -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
+          cmd /c "7z a -t7z -mx=1 -mmt=on $STATE\state.7z . -x!obj -xr!DawnCache -xr!SWANGLE -xr!ShaderCache -xr!GPUCache -bso0 -bsp0"
           $rcB = $LASTEXITCODE
           Pop-Location
           if ($rcB -gt 1) { Write-Host "7z (state) returned $rcB" }
