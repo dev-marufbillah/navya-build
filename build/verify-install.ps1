@@ -207,8 +207,7 @@ Check "silent uninstall removes the install" {
         throw "uninstaller not found (uninstall string: '$($script:uninstallString)', searched under $(Split-Path $script:appDir -Parent))"
     }
     # The registry command identifies whether the installation is system-wide.
-    # Dropping --system-level makes setup.exe target the wrong install and return
-    # Chromium installer error 19, leaving Program Files untouched.
+    # Preserve that scope so setup.exe targets the installation we just tested.
     $uninstallArgs = @('--uninstall')
     if ($systemLevel) { $uninstallArgs += '--system-level' }
     $uninstallArgs += @('--silent', '--force-uninstall')
@@ -225,9 +224,16 @@ Check "silent uninstall removes the install" {
         Start-Sleep -Seconds 1
     }
     $p = Start-Process -FilePath $uninstExe -ArgumentList $uninstallArgs -PassThru -Wait
-    if ($p.ExitCode -ne 0) { throw "uninstaller exit code $($p.ExitCode) (system-level=$systemLevel; args=$($uninstallArgs -join ' '))" }
+    # At the pinned Chromium revision, 19 is installer::UNINSTALL_SUCCESSFUL
+    # (chrome/installer/util/util_constants.h); unlike 0, it is the documented
+    # result code for a completed uninstall. The next independent check still
+    # requires the application directory to be gone, so a false positive cannot
+    # pass verification.
+    if ($p.ExitCode -notin @(0, 19)) {
+        throw "uninstaller exit code $($p.ExitCode) (system-level=$systemLevel; args=$($uninstallArgs -join ' '))"
+    }
     Start-Sleep -Seconds 3
-    "ran $uninstExe $($uninstallArgs -join ' ') (exit 0)"
+    "ran $uninstExe $($uninstallArgs -join ' ') (Chromium uninstall status $($p.ExitCode))"
 }
 
 Check "install directory is gone after uninstall" {
