@@ -149,14 +149,14 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ inputs.tag }}"
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $tag already exists - refusing to overwrite"; exit 1
           fi
           gh release create "$tag" \
             dist/NAVYA-Browser-Setup-x64.exe \
             dist/NAVYA-Browser-Setup-x64.exe.sha256 \
             dist/build-info.json \
-            --draft --title "NAVYA Browser $tag" --notes-file dist/RELEASE-NOTES.md
+            --repo "$GITHUB_REPOSITORY" --draft --title "NAVYA Browser $tag" --notes-file dist/RELEASE-NOTES.md
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Gate - the uploaded asset arrived intact
@@ -165,7 +165,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.draft.outputs.tag }}"
-          size=$(gh release view "$tag" --json assets \
+          size=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
             --jq '.assets[] | select(.name=="NAVYA-Browser-Setup-x64.exe") | .size')
           echo "uploaded asset size: $size"
           test -n "$size" && test "$size" -gt 52428800 || { echo "asset missing or truncated"; exit 1; }
@@ -176,15 +176,15 @@ jobs:
         run: |
           set -euo pipefail
           tag="${{ steps.draft.outputs.tag }}"
-          gh release edit "$tag" --draft=false --latest
-          gh release view "$tag" --json url,tagName,isDraft,isLatest,assets
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isLatest,assets
 
       - name: Report the download URL
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          url=$(gh release view "${{ steps.draft.outputs.tag }}" --json assets \
+          url=$(gh release view "${{ steps.draft.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --json assets \
             --jq '.assets[] | select(.name=="NAVYA-Browser-Setup-x64.exe") | .browser_download_url')
           echo "DOWNLOAD_URL=$url" >> "$GITHUB_STEP_SUMMARY"
           echo "### Published" >> "$GITHUB_STEP_SUMMARY"

@@ -191,17 +191,17 @@ jobs:
         run: |
           set -euo pipefail
           tag=v1.0.0
-          if gh release view "$tag" >/dev/null 2>&1; then
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $tag already exists - not overwriting"; exit 1
           fi
           gh release create "$tag" \
             dist/NAVYA-Browser-Setup-x64.exe \
             dist/NAVYA-Browser-Setup-x64.exe.sha256 \
             dist/build-info.json \
-            --draft --title "NAVYA Browser $tag" --notes-file dist/RELEASE-NOTES.md
-          size=$(gh release view "$tag" --json assets \
+            --repo "$GITHUB_REPOSITORY" --draft --title "NAVYA Browser $tag" --notes-file dist/RELEASE-NOTES.md
+          size=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets \
             --jq '.assets[] | select(.name=="NAVYA-Browser-Setup-x64.exe") | .size')
           echo "uploaded asset size: $size"
           test -n "$size" && test "$size" -gt 52428800 || { echo "asset truncated"; exit 1; }
-          gh release edit "$tag" --draft=false --latest
-          gh release view "$tag" --json url,tagName,isDraft,isLatest
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isLatest
