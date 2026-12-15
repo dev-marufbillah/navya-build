@@ -1,7 +1,7 @@
 # NAVYA Browser - publish the verified installer as a stable release
 #
 # Takes the installer artifact produced by "Compile (Windows x64)", re-checks it,
-# and publishes v1.0.0. Runs only by hand, so nothing is published by accident,
+# and publishes v1.0.1. Runs only by hand, so nothing is published by accident,
 # and refuses to publish anything that does not pass every gate.
 name: Publish release
 
@@ -11,7 +11,7 @@ on:
       tag:
         description: "Release tag"
         required: true
-        default: "v1.0.0"
+        default: "v1.0.1"
       notes_extra:
         description: "Extra Markdown appended to the release notes (optional)"
         required: false
@@ -95,8 +95,8 @@ jobs:
             fs.writeFileSync("dist/RELEASE-NOTES.md", [
               "# NAVYA Browser " + i.tag,
               "",
-              "The first public release of NAVYA Browser - a real Chromium-based",
-              "desktop browser built from Chromium source at `" + i.chromiumRevision + "`,",
+              "A NAVYA Browser maintenance release with the redesigned NAVYA New Tab experience,",
+              "built from the upstream browser source at `" + i.chromiumRevision + "`,",
               "branded as NAVYA.",
               "",
               "## Download",
@@ -131,7 +131,7 @@ jobs:
               "## Build provenance",
               "",
               "- product version: `" + i.version + "`",
-              "- Chromium revision: `" + i.chromiumRevision + "`",
+              "- Engine revision: `" + i.chromiumRevision + "`",
               "- built: `" + i.builtAtUtc + "`",
               "- profile: " + i.buildProfile,
               "- verified before publishing: installed, launched, rendered a page,",

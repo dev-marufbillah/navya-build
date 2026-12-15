@@ -453,7 +453,7 @@ jobs:
           $v = ((Get-Content "$env:ROOT\src\chrome\VERSION") | Where-Object { $_ -match '^(MAJOR|MINOR|BUILD|PATCH)=' }) -replace '^[A-Z]+=',''
           [ordered]@{
             product="NAVYA Browser"; platform="windows"; arch="x64"
-            version=($v -join '.'); tag="v1.0.0"
+            version=($v -join '.'); tag="v1.0.1"
             chromiumRevision=(Get-Content "$env:ROOT\cache_commit.txt" -Raw).Trim()
             builtAtUtc=(Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
             installer="NAVYA-Browser-Setup-x64.exe"

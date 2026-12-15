@@ -21,6 +21,9 @@ What gets branded
   chrome/browser/themes/browser_theme_pack.cc
                                           theme-pack version bump so the new
                                           defaults invalidate cached themes
+  chrome/browser/resources/new_tab_page/app.html + app.css
+                                          NAVYA dashboard, generic search prompt,
+                                          native search + shortcuts retained
   chrome/app/theme/chromium/win/*.ico     NAVYA icon (exe, window, taskbar,
                                           app list, installer)
 
@@ -258,6 +261,140 @@ ICON_COPIES = [
     ("assets/navya-16.png", "chrome/app/theme/chromium/product_logo_16.png"),
 ]
 
+# The stock NTP component renders a Google logo and Google-owned chrome.
+# Preserve the native searchbox, shortcut manager, modules, and customize UI,
+# but give the page its own NAVYA dashboard shell.
+NTP_HTML_EDITS = [
+    (
+        "NAVYA dashboard header + quick access label",
+        '      <div id="searchboxContainer"\n',
+        '''      <section id="navyaWelcome" aria-label="NAVYA New Tab">
+        <div id="navyaMark" aria-hidden="true">N</div>
+        <div id="navyaWelcomeCopy">
+          <div id="navyaEyebrow">NAVYA BROWSER <span>·</span> YOUR SPACE</div>
+          <h1>Explore Beyond.</h1>
+          <p>A fresh start for wherever you are headed.</p>
+        </div>
+        <div id="navyaStatus"><span></span> READY WHEN YOU ARE</div>
+      </section>
+      <div id="searchboxContainer" data-navya-dashboard\n''',
+    ),
+    (
+        "generic NAVYA search placeholder",
+        '            placeholder-text="${this.i18n(\'searchBoxPlaceholder\')}"',
+        '            placeholder-text="Search the web or enter an address"',
+    ),
+    (
+        "quick access heading",
+        '          <cr-most-visited id="mostVisited" .theme="${this.theme_?.mostVisited || null}"',
+        '''          <div id="navyaQuickHeading"><span>QUICK ACCESS</span><span>YOUR FREQUENT SITES</span></div>
+          <cr-most-visited data-navya-dashboard id="mostVisited" .theme="${this.theme_?.mostVisited || null}"''',
+    ),
+    (
+        "dashboard note cards",
+        '        ${this.modulesEnabled_ ? html`',
+        '''        <section id="navyaDashboardNotes" aria-label="NAVYA highlights">
+          <article><span class="navyaNoteIcon">01</span><div><b>Find your next thing</b><small>One search, anywhere on the web.</small></div></article>
+          <article><span class="navyaNoteIcon">02</span><div><b>Keep your space yours</b><small>Your shortcuts, your way.</small></div></article>
+          <article><span class="navyaNoteIcon">03</span><div><b>Move at your pace</b><small>A clean page, ready when you are.</small></div></article>
+        </section>
+        ${this.modulesEnabled_  ? html`''',
+    ),
+]
+
+NTP_CSS = r"""
+/* NAVYA New Tab dashboard — preserve Chromium's native, functional controls. */
+#rhsContent {
+  --ntp-search-box-width: min(680px, calc(100vw - 48px));
+  padding-top: clamp(42px, 8vh, 88px);
+  padding-bottom: 76px;
+  background:
+    radial-gradient(520px 360px at 50% 15%, rgba(38, 120, 255, .13), transparent 72%),
+    linear-gradient(180deg, #0b0d12 0%, #0e121a 100%);
+}
+#oneGoogleBarStackingContext, #oneGoogleBarScrim, #logo { display: none !important; }
+#navyaWelcome {
+  width: min(760px, calc(100vw - 48px));
+  min-height: 128px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  position: relative;
+  margin: 0 auto 22px;
+  padding: 24px 28px;
+  border: 1px solid rgba(140, 175, 225, .14);
+  border-radius: 22px;
+  background: linear-gradient(115deg, rgba(20, 28, 41, .96), rgba(13, 18, 27, .88));
+  box-shadow: 0 24px 70px rgba(0, 0, 0, .22), inset 0 1px rgba(255,255,255,.035);
+  color: #f7f9fc;
+}
+#navyaMark {
+  width: 58px; height: 58px; flex: 0 0 58px;
+  display: grid; place-items: center;
+  border: 1px solid rgba(93, 153, 255, .45);
+  border-radius: 18px 18px 18px 5px;
+  background: linear-gradient(145deg, #287fff, #1454c6);
+  box-shadow: 0 8px 30px rgba(38, 120, 255, .3);
+  color: white; font: 800 29px/1 Arial, sans-serif; letter-spacing: -3px;
+}
+#navyaWelcomeCopy { min-width: 0; }
+#navyaEyebrow { color: #8db9ff; font: 700 10px/1.2 Arial,sans-serif; letter-spacing: .19em; }
+#navyaEyebrow span { color: #3d8bff; padding: 0 3px; }
+#navyaWelcome h1 { margin: 9px 0 5px; color: #fff; font: 650 clamp(25px, 3vw, 34px)/1.05 Arial,sans-serif; letter-spacing: -.045em; }
+#navyaWelcome p { margin: 0; color: #a5adba; font: 14px/1.5 Arial,sans-serif; }
+#navyaStatus {
+  margin-inline-start: auto; align-self: flex-start; white-space: nowrap;
+  color: #aab7c9; font: 700 9px/1 Arial,sans-serif; letter-spacing: .12em;
+  display: flex; align-items: center; gap: 8px;
+}
+#navyaStatus span { width: 7px; height: 7px; border-radius: 50%; background: #49d6a0; box-shadow: 0 0 12px rgba(73,214,160,.6); }
+#searchboxContainer { width: min(680px, calc(100vw - 48px)); margin: 0 auto 36px; }
+#searchboxContainer ntp-searchbox {
+  --cr-searchbox-height: 58px;
+  --color-searchbox-background: #141b27;
+  --color-searchbox-results-foreground: #f7f9fc;
+  --color-searchbox-shadow: rgba(0,0,0,.32);
+  --color-new-tab-page-common-input-placeholder: #8995a8;
+  --color-new-tab-page-focus-ring: #3d8bff;
+  border: 1px solid rgba(150,177,215,.20);
+  border-radius: 17px;
+  box-shadow: 0 14px 36px rgba(0,0,0,.22);
+}
+#navyaQuickHeading {
+  width: min(760px, calc(100vw - 48px));
+  display: flex; justify-content: space-between; align-items: center;
+  margin: 0 auto 11px; color: #8db9ff;
+  font: 700 10px/1 Arial,sans-serif; letter-spacing: .16em;
+}
+#navyaQuickHeading span + span { color: #647187; font-size: 9px; }
+#mostVisited { margin-bottom: 28px; }
+#navyaDashboardNotes {
+  width: min(760px, calc(100vw - 48px));
+  display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px;
+  margin: 2px auto 26px;
+}
+#navyaDashboardNotes article {
+  min-height: 68px; box-sizing: border-box; display: flex; align-items: center; gap: 11px;
+  padding: 13px 14px; border: 1px solid rgba(140,175,225,.12); border-radius: 15px;
+  background: rgba(20,27,39,.72); color: #e9eef7;
+}
+.navyaNoteIcon {
+  display: grid; place-items: center; flex: 0 0 30px; height: 30px;
+  border-radius: 10px; background: rgba(38,120,255,.14); color: #8db9ff;
+  font: 700 9px/1 Arial,sans-serif; letter-spacing: .05em;
+}
+#navyaDashboardNotes b { display:block; font: 600 11px/1.35 Arial,sans-serif; }
+#navyaDashboardNotes small { display:block; margin-top: 3px; color:#929db0; font: 10px/1.35 Arial,sans-serif; }
+@media (max-width: 620px) {
+  #navyaWelcome { min-height: 112px; gap: 14px; padding: 19px 17px; border-radius: 18px; }
+  #navyaMark { width: 48px; height: 48px; flex-basis: 48px; border-radius: 15px 15px 15px 4px; font-size: 25px; }
+  #navyaStatus { display: none; }
+  #navyaDashboardNotes { grid-template-columns: 1fr; max-width: 390px; }
+  #navyaDashboardNotes article { min-height: 58px; }
+}
+"""
+
 
 class BrandingError(RuntimeError):
     pass
@@ -395,6 +532,18 @@ def verify(root: Path) -> list[str]:
     if "const int kThemePackVersion = 107;" not in pack:
         problems.append("browser_theme_pack.cc: theme pack version not bumped")
 
+    ntp_html = (root / "chrome/browser/resources/new_tab_page/app.html").read_text(encoding="utf-8")
+    for expected in ("id=\"navyaWelcome\"", "Explore Beyond.", "id=\"navyaQuickHeading\"", "id=\"navyaDashboardNotes\"", "Search the web or enter an address"):
+        if expected not in ntp_html:
+            problems.append(f"new_tab_page/app.html: missing NAVYA dashboard content {expected!r}")
+    if "this.i18n('searchBoxPlaceholder')" in ntp_html:
+        problems.append("new_tab_page/app.html: stock search-provider placeholder remains")
+
+    ntp_css = (root / "chrome/browser/resources/new_tab_page/app.css").read_text(encoding="utf-8")
+    for expected in ("NAVYA New Tab dashboard", "#oneGoogleBarStackingContext", "#navyaWelcome", "#navyaDashboardNotes"):
+        if expected not in ntp_css:
+            problems.append(f"new_tab_page/app.css: missing NAVYA dashboard styling {expected!r}")
+
     return problems
 
 
@@ -417,7 +566,7 @@ def main() -> int:
     print(f"NAVYA branding -> {root}")
     print(f"mode: {'check only' if args.check else 'apply'}\n")
 
-    print("1/5 BRANDING (product, company, installer identity)")
+    print("1/6 BRANDING (product, company, installer identity)")
     branding = root / "chrome/app/theme/chromium/BRANDING"
     if read(branding) == BRANDING_FILE:
         counters["already"] += 1
@@ -427,10 +576,10 @@ def main() -> int:
         counters["applied"] += 1
         print("  [edit] BRANDING rewritten")
 
-    print("\n2/5 chromium_strings.grd (visible product strings)")
+    print("\n2/6 chromium_strings.grd (visible product strings)")
     apply_edits(root / "chrome/app/chromium_strings.grd", GRD_EDITS, args.check, counters)
 
-    print("\n3/5 Windows install identity")
+    print("\n3/6 Windows install identity")
     apply_edits(
         root / "chrome/install_static/chromium_install_modes.h",
         INSTALL_IDENTITY_EDITS,
@@ -438,7 +587,7 @@ def main() -> int:
         counters,
     )
 
-    print("\n4/5 default palette")
+    print("\n4/6 default palette")
     apply_edits(
         root / "chrome/browser/themes/theme_properties.cc",
         THEME_EDITS,
@@ -449,7 +598,7 @@ def main() -> int:
         root / "chrome/browser/themes/browser_theme_pack.cc", args.check, counters
     )
 
-    print("\n5/5 icons")
+    print("\n5/6 icons")
     for src_rel, dest_rel in ICON_COPIES:
         src = kit / src_rel
         dest = root / dest_rel
@@ -467,6 +616,21 @@ def main() -> int:
             PENDING_BYTES[dest] = src.read_bytes()
         counters["applied"] += 1
         print(f"  [edit] {dest_rel}")
+
+    print("\n6/6 custom NAVYA New Tab dashboard")
+    ntp_html = root / "chrome/browser/resources/new_tab_page/app.html"
+    apply_edits(ntp_html, NTP_HTML_EDITS, args.check, counters)
+    ntp_css_path = root / "chrome/browser/resources/new_tab_page/app.css"
+    ntp_css = read(ntp_css_path)
+    marker = "/* NAVYA New Tab dashboard — preserve Chromium's native, functional controls. */"
+    if marker in ntp_css:
+        counters["already"] += 1
+        print("  [ok]   app.css: NAVYA dashboard styles already applied")
+    else:
+        if not args.check:
+            PENDING_TEXT[ntp_css_path] = ntp_css.rstrip() + "\n\n" + NTP_CSS.strip() + "\n"
+        counters["applied"] += 1
+        print("  [edit] app.css: NAVYA dashboard styles")
 
     if not args.check:
         # Apply the batch in memory first so verification sees the result.

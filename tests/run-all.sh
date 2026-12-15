@@ -5,6 +5,9 @@ cd "$(dirname "$0")/../.."
 echo "== release contract =="
 npx -y tsx navya-branding-kit/tests/release-contract.test.ts
 echo
+echo "== NAVYA New Tab dashboard patch =="
+python3 navya-branding-kit/tests/test_ntp_dashboard.py
+echo
 echo "== post-release activation =="
 npx -y tsx navya-branding-kit/tests/post-release-activation.test.mjs
 echo

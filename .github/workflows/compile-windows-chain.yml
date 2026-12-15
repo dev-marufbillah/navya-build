@@ -24,7 +24,7 @@ on:
         required: false
         default: "280"
       publish:
-        description: "Publish v1.0.0 when the build and verification pass"
+        description: "Publish v1.0.1 when the build and verification pass"
         type: boolean
         default: true
       seed_run_id:
@@ -108,7 +108,7 @@ jobs:
       build_deadline_minutes: ${{ inputs.build_deadline_minutes }}
 
   release:
-    name: Publish v1.0.0
+    name: Publish v1.0.1
     needs: [stage-1, stage-2, stage-3, stage-4, stage-5]
     if: |
       always() && !cancelled() && inputs.publish &&
@@ -159,8 +159,8 @@ jobs:
             const mb=(i.sizeBytes/1048576).toFixed(1);
             fs.writeFileSync("dist/RELEASE-NOTES.md",[
               "# NAVYA Browser "+i.tag,"",
-              "The first public release of NAVYA Browser - a real Chromium-based desktop browser,",
-              "built from Chromium source at `"+i.chromiumRevision+"` and branded as NAVYA.","",
+              "A NAVYA Browser maintenance release with the redesigned NAVYA New Tab experience,",
+              "built from the upstream browser source at `"+i.chromiumRevision+"` and branded as NAVYA.","",
               "## Download","",
               "| file | size | SHA-256 |","| --- | --- | --- |",
               "| `NAVYA-Browser-Setup-x64.exe` | "+mb+" MB | `"+i.sha256+"` |","",
@@ -178,7 +178,7 @@ jobs:
               "Settings -> Apps -> Installed apps -> NAVYA Browser -> Uninstall.","",
               "## Build provenance","",
               "- product version: `"+i.version+"`",
-              "- Chromium revision: `"+i.chromiumRevision+"`",
+              "- Engine revision: `"+i.chromiumRevision+"`",
               "- built: `"+i.builtAtUtc+"`",
               "- profile: "+i.buildProfile,
               "- verified before publishing: installed, launched, rendered a page, uninstalled"
@@ -190,7 +190,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          tag=v1.0.0
+          tag=v1.0.1
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $tag already exists - not overwriting"; exit 1
           fi

@@ -32,6 +32,7 @@ navya-branding-kit/
 | Install folder, Start Menu folder, `navya://`, ProgIDs | `chrome/install_static/chromium_install_modes.h` | `NAVYA Browser\Application`, `NAVYA` Start Menu folder, own URI scheme and file associations |
 | Window title, About page, app menu, first-run, profile strings | `chrome/app/chromium_strings.grd` | 13 user-visible strings |
 | Toolbar / tab / frame / NTP palette | `chrome/browser/themes/theme_properties.cc` | Premium Black `#0B0D12`, Dark Surface `#121722`, Electric Blue `#2678FF`, white text |
+| NAVYA New Tab dashboard | `chrome/browser/resources/new_tab_page/app.html` + `app.css` | Replaces the Google logo/bar with NAVYA's branded dashboard, keeps Chromium's native search, shortcuts, modules and customization controls |
 | Theme cache invalidation | `chrome/browser/themes/browser_theme_pack.cc` | `kThemePackVersion` 106 → 107 so the new defaults actually load |
 | exe / window / taskbar / app-list / installer icons | `chrome/app/theme/chromium/win/*.ico`, `product_logo_*.png` | the NAVYA mark at every size Windows asks for |
 

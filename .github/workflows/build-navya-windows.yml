@@ -146,10 +146,10 @@ jobs:
             const mb = (i.sizeBytes / 1048576).toFixed(1);
             const extra = process.env.EXTRA || "";
             const md = [
-              "# NAVYA Browser v1.0.0",
+              "# NAVYA Browser v1.0.1",
               "",
-              "The first public release of NAVYA Browser — a real Chromium-based desktop",
-              "browser built from Chromium source at `" + i.chromiumRevision + "`, branded as NAVYA.",
+              "A NAVYA Browser maintenance release with the redesigned NAVYA New Tab experience,",
+              "browser built from the upstream browser source at `" + i.chromiumRevision + "`, branded as NAVYA.",
               "",
               "## Download",
               "",
@@ -183,10 +183,10 @@ jobs:
               "## Build provenance",
               "",
               "- product version: `" + i.version + "`",
-              "- Chromium revision: `" + i.chromiumRevision + "`",
+              "- Engine revision: `" + i.chromiumRevision + "`",
               "- built: `" + i.builtAtUtc + "`",
               "- profile: " + i.buildProfile,
-              "- source: Chromium, unmodified except the NAVYA branding layer",
+              "- source: upstream engine, with the NAVYA branding layer applied",
               "- verified before publishing: installed, launched, rendered a page, and",
               "  uninstalled successfully on the build runner",
               extra ? "\n---\n\n" + extra : ""
@@ -204,7 +204,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          tag=v1.0.0
+          tag=v1.0.1
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "release $tag already exists - not overwriting it"
             exit 1
@@ -214,7 +214,7 @@ jobs:
             dist/NAVYA-Browser-Setup-x64.exe.sha256 \
             dist/build-info.json \
             --draft \
-            --title "NAVYA Browser v1.0.0" \
+            --title "NAVYA Browser v1.0.1" \
             --notes-file dist/RELEASE-NOTES.md
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
