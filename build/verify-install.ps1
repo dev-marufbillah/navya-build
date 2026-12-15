@@ -168,25 +168,31 @@ Check "uninstall registry entry exists" {
 
 Check "browser launches and renders a page (headless)" {
     $out = Join-Path $env:TEMP "navya-dom.html"
+    $profile = Join-Path $env:TEMP "navya-verify-profile"
     if (Test-Path $out) { Remove-Item $out -Force }
+    if (Test-Path $profile) { Remove-Item $profile -Recurse -Force -ErrorAction SilentlyContinue }
+    # Keep the data: URL free of literal spaces and angle brackets. Start-Process
+    # argument quoting differs between Windows PowerShell versions; an encoded
+    # URL prevents it being split into multiple targets (which Chromium rejects).
+    $probeUrl = "data:text/html,%3Ctitle%3Enavya-verify%3C/title%3E%3Ch1%3ENAVYA%20OK%3C/h1%3E"
     $proc = Start-Process -FilePath $script:mainExe -ArgumentList @(
         "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-        "--user-data-dir=$env:TEMP\navya-verify-profile",
-        "--virtual-time-budget=5000",
-        "--dump-dom", "data:text/html,<title>navya-verify</title><h1>NAVYA OK</h1>"
+        "--disable-background-networking", "--user-data-dir=$profile",
+        "--virtual-time-budget=5000", "--dump-dom", $probeUrl
     ) -PassThru -RedirectStandardOutput $out -Wait
-    Start-Sleep -Seconds 1
-    if (-not (Test-Path $out)) { throw "headless run produced no output (exit $($proc.ExitCode))" }
+    if ($proc.ExitCode -ne 0) { throw "headless browser exited with code $($proc.ExitCode)" }
+    if (-not (Test-Path $out)) { throw "headless run produced no output" }
     $dom = Get-Content $out -Raw
-    if ($dom -notmatch "NAVYA OK") { throw "rendered DOM did not contain the probe marker" }
-    $mode = if ($dom -match "navya-verify") { "rendered data: URL correctly" } else { "rendered" }
-    "headless render $mode, $($dom.Length) chars of DOM"
+    if ($dom -notmatch "NAVYA OK") { throw "rendered DOM did not contain the probe marker (output length: $($dom.Length))" }
+    "headless browser rendered the probe page ($($dom.Length) chars of DOM)"
 }
 
 Check "silent uninstall removes the install" {
     $uninstExe = $null
+    $systemLevel = $false
     if ($script:uninstallString) {
         $cmd = $script:uninstallString
+        $systemLevel = $cmd -match '(?i)(^|\s)--system-level(\s|$)'
         if ($cmd -match '^\s*"([^"]+)"') { $uninstExe = $Matches[1] }
         elseif ($cmd -match '^([^\s]+)') { $uninstExe = $Matches[1] }
     }
@@ -200,10 +206,28 @@ Check "silent uninstall removes the install" {
     if (-not $uninstExe -or -not (Test-Path $uninstExe)) {
         throw "uninstaller not found (uninstall string: '$($script:uninstallString)', searched under $(Split-Path $script:appDir -Parent))"
     }
-    $p = Start-Process -FilePath $uninstExe -ArgumentList "--uninstall", "--silent", "--force-uninstall" -PassThru -Wait
-    if ($p.ExitCode -ne 0) { throw "uninstaller exit code $($p.ExitCode)" }
+    # The registry command identifies whether the installation is system-wide.
+    # Dropping --system-level makes setup.exe target the wrong install and return
+    # Chromium installer error 19, leaving Program Files untouched.
+    $uninstallArgs = @('--uninstall')
+    if ($systemLevel) { $uninstallArgs += '--system-level' }
+    $uninstallArgs += @('--silent', '--force-uninstall')
+
+    # A spawned headless child can outlive its parent briefly. Close only NAVYA
+    # processes before uninstall, not unrelated browser processes on the runner.
+    for ($i = 0; $i -lt 10; $i++) {
+        $running = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object {
+            try { $_.Path -and $_.Path.StartsWith((Split-Path $script:appDir -Parent), [System.StringComparison]::OrdinalIgnoreCase) }
+            catch { $false }
+        }
+        if (-not $running) { break }
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+    }
+    $p = Start-Process -FilePath $uninstExe -ArgumentList $uninstallArgs -PassThru -Wait
+    if ($p.ExitCode -ne 0) { throw "uninstaller exit code $($p.ExitCode) (system-level=$systemLevel; args=$($uninstallArgs -join ' '))" }
     Start-Sleep -Seconds 3
-    "ran $uninstExe --uninstall --silent (exit 0)"
+    "ran $uninstExe $($uninstallArgs -join ' ') (exit 0)"
 }
 
 Check "install directory is gone after uninstall" {
