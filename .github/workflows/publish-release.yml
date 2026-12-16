@@ -177,7 +177,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.draft.outputs.tag }}"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isLatest,assets
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,assets
 
       - name: Report the download URL
         env:

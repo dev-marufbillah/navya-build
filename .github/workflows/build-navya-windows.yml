@@ -237,7 +237,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.draft.outputs.tag }}"
           gh release edit "$tag" --draft=false --latest
-          gh release view "$tag" --json url,tagName,isDraft,isLatest
+          gh release view "$tag" --json url,tagName,isDraft
 
       - name: Note when publishing was skipped
         if: ${{ !inputs.publish_release }}

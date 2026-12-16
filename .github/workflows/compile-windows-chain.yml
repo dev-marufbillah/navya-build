@@ -204,4 +204,4 @@ jobs:
           echo "uploaded asset size: $size"
           test -n "$size" && test "$size" -gt 52428800 || { echo "asset truncated"; exit 1; }
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --latest
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft,isLatest
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,tagName,isDraft
